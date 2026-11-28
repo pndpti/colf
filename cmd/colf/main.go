@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -93,5 +94,36 @@ func write(in, out string) error {
 }
 
 func read(file, column string) error {
-	return nil
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	sc, cols, err := colf.Read(b)
+	if err != nil {
+		return err
+	}
+	colIndex := -1
+	for i, field := range sc.Fields {
+		if field.Name == column {
+			colIndex = i
+			break
+		}
+	}
+	if colIndex == -1 {
+		err = fmt.Errorf("column %q not found", column)
+		return err
+	}
+
+	w := bufio.NewWriter(os.Stdout)
+	switch c := cols[colIndex].(type) {
+	case *schema.Int64Column:
+		for _, v := range c.Values {
+			fmt.Fprintln(w, v)
+		}
+	case *schema.StringColumn:
+		for _, s := range c.Values {
+			fmt.Fprintln(w, s)
+		}
+	}
+	return w.Flush()
 }
