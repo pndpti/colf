@@ -94,28 +94,13 @@ func write(in, out string) error {
 }
 
 func read(file, column string) error {
-	b, err := os.ReadFile(file)
+	col, err := colf.ReadColumn(file, column)
 	if err != nil {
-		return err
-	}
-	sc, cols, err := colf.Read(b)
-	if err != nil {
-		return err
-	}
-	colIndex := -1
-	for i, field := range sc.Fields {
-		if field.Name == column {
-			colIndex = i
-			break
-		}
-	}
-	if colIndex == -1 {
-		err = fmt.Errorf("column %q not found", column)
 		return err
 	}
 
 	w := bufio.NewWriter(os.Stdout)
-	switch c := cols[colIndex].(type) {
+	switch c := col.(type) {
 	case *schema.Int64Column:
 		for _, v := range c.Values {
 			fmt.Fprintln(w, v)

@@ -4,7 +4,9 @@ package colf
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 
 	"github.com/pndpti/colf/format"
 	"github.com/pndpti/colf/schema"
@@ -121,4 +123,98 @@ func Read(b []byte) (schema.Schema, []any, error) {
 	}
 
 	return sc, cols, nil
+}
+
+func ReadColumn(file, column string) (any, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	fileInfo, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	fileSize := fileInfo.Size()
+	metadata := make([]byte, 8)
+	byts, err := f.ReadAt(metadata, fileSize-8)
+	if err != nil {
+		return nil, err
+	}
+
+	if string(metadata[byts-4:]) != "COLF" {
+		err := fmt.Errorf("invalid file format: %q", string(metadata[byts-4:]))
+		return nil, err
+	}
+
+	footerLen := int64(binary.LittleEndian.Uint32(metadata[:byts-4]))
+	footer := make([]byte, footerLen)
+	_, err = f.ReadAt(footer, fileSize-footerLen-8)
+	if err != nil {
+		return nil, err
+	}
+
+	r := format.NewBufReader(footer)
+	numRows := int(r.Uvarint())
+	numCols := int(r.Uvarint())
+	var sc schema.Schema
+	var infos []colInfo
+	for range numCols {
+		nameLength := int(r.Uvarint())
+		name := string(r.Bytes(nameLength))
+		typ := schema.Type(r.Bytes(1)[0])
+		offset := int(r.Uvarint())
+		size := int(r.Uvarint())
+
+		sc.Fields = append(sc.Fields, schema.Field{Name: name, Type: typ})
+		infos = append(infos, colInfo{offset: offset, size: size})
+	}
+	if r.Err() != nil {
+		return nil, r.Err()
+	}
+
+	colIndex := -1
+	for i := range sc.Fields {
+		if sc.Fields[i].Name == column {
+			colIndex = i
+			break
+		}
+	}
+	if colIndex == -1 {
+		err = fmt.Errorf("column not found: %q", column)
+		return nil, err
+	}
+
+	colSize := infos[colIndex].size
+	colOffset := infos[colIndex].offset
+	colData := make([]byte, colSize)
+	_, err = f.ReadAt(colData, int64(colOffset))
+	if err != nil {
+		return nil, err
+	}
+	cbuf := format.NewBufReader(colData)
+	switch sc.Fields[colIndex].Type {
+	case schema.Int64:
+		c := &schema.Int64Column{}
+		for range numRows {
+			c.Values = append(c.Values, int64(cbuf.Uint64()))
+		}
+		if cbuf.Err() != nil {
+			return nil, cbuf.Err()
+		}
+		return c, nil
+	case schema.String:
+		c := &schema.StringColumn{}
+		for range numRows {
+			s := cbuf.Uvarint()
+			v := string(cbuf.Bytes(int(s)))
+			c.Values = append(c.Values, v)
+		}
+		if cbuf.Err() != nil {
+			return nil, cbuf.Err()
+		}
+		return c, nil
+	}
+
+	return nil, fmt.Errorf("unknown type")
 }
