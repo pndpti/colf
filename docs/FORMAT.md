@@ -21,6 +21,7 @@ uvarint numCols
 per column:
   uvarint nameLen + name bytes
   1 byte type (0 = int64, 1 = string)
+  1 byte encoding (0 = plain, 1 = dictionary)
   uvarint offset   (from start of file)
   uvarint size     (bytes)
 ```

@@ -12,9 +12,17 @@ import (
 	"github.com/pndpti/colf/schema"
 )
 
+type Encoding uint8
+
+const (
+	Plain Encoding = iota
+	Dict
+)
+
 type colInfo struct {
-	offset int
-	size   int
+	offset   int
+	size     int
+	encoding Encoding
 }
 
 // Write encodes cols (each *schema.Int64Column or *schema.StringColumn,
@@ -54,6 +62,7 @@ func Write(w io.Writer, sc schema.Schema, cols []any) error {
 		b = binary.AppendUvarint(b, uint64(len(name)))
 		b = append(b, name...)
 		b = append(b, byte(typ))
+		b = append(b, byte(info.encoding))
 		b = binary.AppendUvarint(b, uint64(info.offset))
 		b = binary.AppendUvarint(b, uint64(info.size))
 	}
@@ -87,11 +96,12 @@ func Read(b []byte) (schema.Schema, []any, error) {
 		nameLength := int(r.Uvarint())
 		name := string(r.Bytes(nameLength))
 		typ := schema.Type(r.Bytes(1)[0])
+		enc := Encoding(r.Bytes(1)[0])
 		offset := int(r.Uvarint())
 		size := int(r.Uvarint())
 
 		sc.Fields = append(sc.Fields, schema.Field{Name: name, Type: typ})
-		infos = append(infos, colInfo{offset: offset, size: size})
+		infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
 	}
 	if r.Err() != nil {
 		return sc, nil, r.Err()

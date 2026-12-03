@@ -21,12 +21,12 @@ func TestWrite(t *testing.T) {
 
 	want := bytes.Join([][]byte{
 		[]byte("COLF"), {0x01}, // magic, version
-		{0x01, 0, 0, 0, 0, 0, 0, 0},                  // id: 1
-		{0x01, 'a'},                                  // name: len 1, "a"
-		{0x01, 0x02},                                 // numRows=1, numCols=2
-		{0x02, 'i', 'd', 0x00, 0x05, 0x08},           // "id", int64, offset 5, size 8
-		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x0D, 0x02}, // "name", string, offset 13, size 2
-		{0x10, 0x00, 0x00, 0x00},                     // footer length = 16
+		{0x01, 0, 0, 0, 0, 0, 0, 0},              // id: 1
+		{0x01, 'a'},                              // name: len 1, "a"
+		{0x01, 0x02},                             // numRows=1, numCols=2
+		{0x02, 'i', 'd', 0x00, 0x00, 0x05, 0x08}, // "id", int64, plain, offset 5, size 8
+		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x00, 0x0D, 0x02}, // "name", string, plain, offset 13, size 2
+		{0x12, 0x00, 0x00, 0x00},                           // footer length = 18
 		[]byte("COLF"),
 	}, nil)
 

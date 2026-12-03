@@ -14,12 +14,12 @@ import (
 func TestRead(t *testing.T) {
 	file := bytes.Join([][]byte{
 		[]byte("COLF"), {0x01}, // magic, version
-		{0x01, 0, 0, 0, 0, 0, 0, 0},                  // id: 1
-		{0x01, 'a'},                                  // name: len 1, "a"
-		{0x01, 0x02},                                 // numRows=1, numCols=2
-		{0x02, 'i', 'd', 0x00, 0x05, 0x08},           // "id", int64, offset 5, size 8
-		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x0D, 0x02}, // "name", string, offset 13, size 2
-		{0x10, 0x00, 0x00, 0x00},                     // footer length = 16
+		{0x01, 0, 0, 0, 0, 0, 0, 0},              // id: 1
+		{0x01, 'a'},                              // name: len 1, "a"
+		{0x01, 0x02},                             // numRows=1, numCols=2
+		{0x02, 'i', 'd', 0x00, 0x00, 0x05, 0x08}, // "id", int64, plain, offset 5, size 8
+		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x00, 0x0D, 0x02}, // "name", string, plain, offset 13, size 2
+		{0x12, 0x00, 0x00, 0x00},                           // footer length = 18
 		[]byte("COLF"),
 	}, nil)
 
@@ -48,14 +48,14 @@ func TestRead(t *testing.T) {
 func TestReadColumn(t *testing.T) {
 	file := bytes.Join([][]byte{
 		[]byte("COLF"), {0x01}, // bytes 0-4:   magic, version
-		{0x01, 0, 0, 0, 0, 0, 0, 0},                  // bytes 5-12:  id: 1
-		{0x02, 0, 0, 0, 0, 0, 0, 0},                  // bytes 13-20: id: 2
-		{0x01, 'a'},                                  // bytes 21-22: name: len 1, "a"
-		{0x02, 'b', 'b'},                             // bytes 23-25: name: len 2, "bb"
-		{0x02, 0x02},                                 // bytes 26-27: numRows=2, numCols=2
-		{0x02, 'i', 'd', 0x00, 0x05, 0x10},           // "id", int64, offset 5, size 16
-		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x15, 0x05}, // "name", string, offset 21, size 5
-		{0x10, 0x00, 0x00, 0x00},                     // footer length = 16
+		{0x01, 0, 0, 0, 0, 0, 0, 0},              // bytes 5-12:  id: 1
+		{0x02, 0, 0, 0, 0, 0, 0, 0},              // bytes 13-20: id: 2
+		{0x01, 'a'},                              // bytes 21-22: name: len 1, "a"
+		{0x02, 'b', 'b'},                         // bytes 23-25: name: len 2, "bb"
+		{0x02, 0x02},                             // bytes 26-27: numRows=2, numCols=2
+		{0x02, 'i', 'd', 0x00, 0x00, 0x05, 0x10}, // "id", int64, plain, offset 5, size 16
+		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x00, 0x15, 0x05}, // "name", string, plain, offset 21, size 5
+		{0x12, 0x00, 0x00, 0x00},                           // footer length = 18
 		[]byte("COLF"),
 	}, nil)
 
