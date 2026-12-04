@@ -173,11 +173,12 @@ func ReadColumn(file, column string) (any, error) {
 		nameLength := int(r.Uvarint())
 		name := string(r.Bytes(nameLength))
 		typ := schema.Type(r.Bytes(1)[0])
+		enc := Encoding(r.Bytes(1)[0])
 		offset := int(r.Uvarint())
 		size := int(r.Uvarint())
 
 		sc.Fields = append(sc.Fields, schema.Field{Name: name, Type: typ})
-		infos = append(infos, colInfo{offset: offset, size: size})
+		infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
 	}
 	if r.Err() != nil {
 		return nil, r.Err()
