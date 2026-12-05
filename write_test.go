@@ -38,3 +38,34 @@ func TestWrite(t *testing.T) {
 		t.Errorf("bytes mismatch\n got: % x\nwant: % x", got, want)
 	}
 }
+
+// TestWriteDict checks that a string column with repeated values is
+// dictionary-encoded, because that is smaller than plain (18 vs 27 bytes).
+func TestWriteDict(t *testing.T) {
+	sc := schema.Schema{Fields: []schema.Field{
+		{Name: "city", Type: schema.String},
+	}}
+	cols := []any{
+		&schema.StringColumn{Values: []string{"Mumbai", "Delhi", "Mumbai", "Mumbai"}},
+	}
+
+	want := bytes.Join([][]byte{
+		[]byte("COLF"), {0x01}, // bytes 0-4: magic, version
+		{0x02},                               // byte 5: dictCount = 2
+		{0x06, 'M', 'u', 'm', 'b', 'a', 'i'}, // dict[0] = "Mumbai"
+		{0x05, 'D', 'e', 'l', 'h', 'i'},      // dict[1] = "Delhi"
+		{0x00, 0x01, 0x00, 0x00},             // indexes: Mumbai, Delhi, Mumbai, Mumbai
+		{0x04, 0x01},                         // numRows=4, numCols=1
+		{0x04, 'c', 'i', 't', 'y', 0x01, 0x01, 0x05, 0x12}, // "city", string, dict, offset 5, size 18
+		{0x0B, 0x00, 0x00, 0x00},                           // footer length = 11
+		[]byte("COLF"),
+	}, nil)
+
+	var buf bytes.Buffer
+	if err := Write(&buf, sc, cols); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if got := buf.Bytes(); !bytes.Equal(got, want) {
+		t.Errorf("bytes mismatch\n got: % x\nwant: % x", got, want)
+	}
+}

@@ -25,6 +25,38 @@ type colInfo struct {
 	encoding Encoding
 }
 
+func encodePlainStrings(values []string) []byte {
+	var b []byte
+	for _, s := range values {
+		b = binary.AppendUvarint(b, uint64(len(s)))
+		b = append(b, s...)
+	}
+	return b
+}
+
+func encodeDictStrings(values []string) []byte {
+	index := map[string]int{}
+	var dict []string
+	idx := make([]int, 0, len(values))
+
+	for _, v := range values {
+		i, ok := index[v]
+		if !ok {
+			i = len(index)
+			index[v] = i
+			dict = append(dict, v)
+		}
+		idx = append(idx, i)
+	}
+
+	b := binary.AppendUvarint(nil, uint64(len(dict)))
+	b = append(b, encodePlainStrings(dict)...)
+	for _, i := range idx {
+		b = binary.AppendUvarint(b, uint64(i))
+	}
+	return b
+}
+
 // Write encodes cols (each *schema.Int64Column or *schema.StringColumn,
 // in the same order as sc.Fields) as a colf file.
 func Write(w io.Writer, sc schema.Schema, cols []any) error {
@@ -36,6 +68,7 @@ func Write(w io.Writer, sc schema.Schema, cols []any) error {
 
 	for _, col := range cols {
 		offset := len(b)
+		enc := Plain
 		switch c := col.(type) {
 		case *schema.Int64Column:
 			numRows = len(c.Values)
@@ -44,13 +77,16 @@ func Write(w io.Writer, sc schema.Schema, cols []any) error {
 			}
 		case *schema.StringColumn:
 			numRows = len(c.Values)
-			for _, s := range c.Values {
-				b = binary.AppendUvarint(b, uint64(len(s)))
-				b = append(b, s...)
+			plain := encodePlainStrings(c.Values)
+			dict := encodeDictStrings(c.Values)
+			if len(dict) < len(plain) {
+				b = append(b, dict...)
+				enc = Dict
+			} else {
+				b = append(b, plain...)
 			}
-
 		}
-		infos = append(infos, colInfo{offset: offset, size: len(b) - offset})
+		infos = append(infos, colInfo{offset: offset, size: len(b) - offset, encoding: enc})
 	}
 
 	footerStart := len(b)
