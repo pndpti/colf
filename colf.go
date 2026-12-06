@@ -3,7 +3,6 @@ package colf
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -57,6 +56,22 @@ func encodeDictStrings(values []string) []byte {
 	return b
 }
 
+func decodeDictStrings(r *format.BufReader, numRows int) []string {
+	result := make([]string, 0, numRows)
+	dictCount := int(r.Uvarint())
+	dict := make([]string, 0, dictCount)
+	for range dictCount {
+		n := r.Uvarint()
+		dict = append(dict, string(r.Bytes(int(n))))
+	}
+
+	for range numRows {
+		index := r.Uvarint()
+		result = append(result, dict[int(index)])
+	}
+	return result
+}
+
 // Write encodes cols (each *schema.Int64Column or *schema.StringColumn,
 // in the same order as sc.Fields) as a colf file.
 func Write(w io.Writer, sc schema.Schema, cols []any) error {
@@ -108,67 +123,6 @@ func Write(w io.Writer, sc schema.Schema, cols []any) error {
 
 	_, err := w.Write(b)
 	return err
-}
-
-// Read decodes a whole colf file.
-func Read(b []byte) (schema.Schema, []any, error) {
-	var sc schema.Schema
-	var infos []colInfo
-
-	// check magic at both ends, read footer length, parse footer, decode each column
-	if len(b) < 13 || string(b[:4]) != "COLF" || string(b[len(b)-4:]) != "COLF" {
-		return sc, nil, errors.New("not a colf file")
-	}
-
-	footerLength := int(binary.LittleEndian.Uint32(b[len(b)-8 : len(b)-4]))
-	footerStart := len(b) - 8 - footerLength
-	footer := b[footerStart : footerStart+footerLength]
-
-	r := format.NewBufReader(footer)
-	numRows := int(r.Uvarint())
-	numCols := int(r.Uvarint())
-
-	for range numCols {
-		nameLength := int(r.Uvarint())
-		name := string(r.Bytes(nameLength))
-		typ := schema.Type(r.Bytes(1)[0])
-		enc := Encoding(r.Bytes(1)[0])
-		offset := int(r.Uvarint())
-		size := int(r.Uvarint())
-
-		sc.Fields = append(sc.Fields, schema.Field{Name: name, Type: typ})
-		infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
-	}
-	if r.Err() != nil {
-		return sc, nil, r.Err()
-	}
-
-	var cols []any
-	for i, info := range infos {
-		cr := format.NewBufReader(b[info.offset : info.offset+info.size])
-
-		switch sc.Fields[i].Type {
-		case schema.Int64:
-			c := &schema.Int64Column{}
-			for range numRows {
-				c.Values = append(c.Values, int64(cr.Uint64()))
-			}
-			cols = append(cols, c)
-		case schema.String:
-			c := &schema.StringColumn{}
-			for range numRows {
-				n := int(cr.Uvarint())
-				s := string(cr.Bytes(n))
-				c.Values = append(c.Values, s)
-			}
-			cols = append(cols, c)
-		}
-		if cr.Err() != nil {
-			return sc, nil, cr.Err()
-		}
-	}
-
-	return sc, cols, nil
 }
 
 func ReadColumn(file, column string) (any, error) {
@@ -252,14 +206,19 @@ func ReadColumn(file, column string) (any, error) {
 		return c, nil
 	case schema.String:
 		c := &schema.StringColumn{}
-		for range numRows {
-			s := cbuf.Uvarint()
-			v := string(cbuf.Bytes(int(s)))
-			c.Values = append(c.Values, v)
+		if infos[colIndex].encoding == Plain {
+			for range numRows {
+				s := cbuf.Uvarint()
+				v := string(cbuf.Bytes(int(s)))
+				c.Values = append(c.Values, v)
+			}
+		} else {
+			c.Values = decodeDictStrings(cbuf, numRows)
 		}
 		if cbuf.Err() != nil {
 			return nil, cbuf.Err()
 		}
+
 		return c, nil
 	}
 

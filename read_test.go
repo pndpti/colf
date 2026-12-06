@@ -10,40 +10,6 @@ import (
 	"github.com/pndpti/colf/schema"
 )
 
-// TestRead decodes the same bytes TestWrite expects: id=[1], name=["a"].
-func TestRead(t *testing.T) {
-	file := bytes.Join([][]byte{
-		[]byte("COLF"), {0x01}, // magic, version
-		{0x01, 0, 0, 0, 0, 0, 0, 0},              // id: 1
-		{0x01, 'a'},                              // name: len 1, "a"
-		{0x01, 0x02},                             // numRows=1, numCols=2
-		{0x02, 'i', 'd', 0x00, 0x00, 0x05, 0x08}, // "id", int64, plain, offset 5, size 8
-		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x00, 0x0D, 0x02}, // "name", string, plain, offset 13, size 2
-		{0x12, 0x00, 0x00, 0x00},                           // footer length = 18
-		[]byte("COLF"),
-	}, nil)
-
-	wantSc := schema.Schema{Fields: []schema.Field{
-		{Name: "id", Type: schema.Int64},
-		{Name: "name", Type: schema.String},
-	}}
-	wantCols := []any{
-		&schema.Int64Column{Values: []int64{1}},
-		&schema.StringColumn{Values: []string{"a"}},
-	}
-
-	sc, cols, err := Read(file)
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	if !reflect.DeepEqual(sc, wantSc) {
-		t.Errorf("schema = %+v, want %+v", sc, wantSc)
-	}
-	if !reflect.DeepEqual(cols, wantCols) {
-		t.Errorf("cols = %+v, want %+v", cols, wantCols)
-	}
-}
-
 // TestReadColumn reads only the id column from id=[1, 2], name=["a", "bb"].
 func TestReadColumn(t *testing.T) {
 	file := bytes.Join([][]byte{
@@ -69,6 +35,36 @@ func TestReadColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &schema.StringColumn{Values: []string{"a", "bb"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// TestReadDict reads the city column from the bytes TestWriteDict expects:
+// city=["Mumbai", "Delhi", "Mumbai", "Mumbai"], dictionary-encoded.
+func TestReadDict(t *testing.T) {
+	file := bytes.Join([][]byte{
+		[]byte("COLF"), {0x01}, // bytes 0-4: magic, version
+		{0x02},                               // byte 5: dictCount = 2
+		{0x06, 'M', 'u', 'm', 'b', 'a', 'i'}, // dict[0] = "Mumbai"
+		{0x05, 'D', 'e', 'l', 'h', 'i'},      // dict[1] = "Delhi"
+		{0x00, 0x01, 0x00, 0x00},             // indexes: Mumbai, Delhi, Mumbai, Mumbai
+		{0x04, 0x01},                         // numRows=4, numCols=1
+		{0x04, 'c', 'i', 't', 'y', 0x01, 0x01, 0x05, 0x12}, // "city", string, dict, offset 5, size 18
+		{0x0B, 0x00, 0x00, 0x00},                           // footer length = 11
+		[]byte("COLF"),
+	}, nil)
+
+	path := filepath.Join(t.TempDir(), "t.colf")
+	if err := os.WriteFile(path, file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ReadColumn(path, "city")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &schema.StringColumn{Values: []string{"Mumbai", "Delhi", "Mumbai", "Mumbai"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
