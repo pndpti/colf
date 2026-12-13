@@ -155,7 +155,8 @@ func ReadColumn(file, column string) (any, error) {
 	}
 
 	r := format.NewBufReader(footer)
-	numRows := int(r.Uvarint())
+	// numRows := int(r.Uvarint())
+	var numRows int
 	numCols := int(r.Uvarint())
 	var sc schema.Schema
 	var infos []colInfo
@@ -163,12 +164,23 @@ func ReadColumn(file, column string) (any, error) {
 		nameLength := int(r.Uvarint())
 		name := string(r.Bytes(nameLength))
 		typ := schema.Type(r.Bytes(1)[0])
-		enc := Encoding(r.Bytes(1)[0])
-		offset := int(r.Uvarint())
-		size := int(r.Uvarint())
+		//	enc := Encoding(r.Bytes(1)[0])
+		//	offset := int(r.Uvarint())
+		//	size := int(r.Uvarint())
 
 		sc.Fields = append(sc.Fields, schema.Field{Name: name, Type: typ})
-		infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
+		// infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
+	}
+	numGroups := int(r.Uvarint())
+	for range numGroups {
+		rows := int(r.Uvarint())
+		numRows += rows
+		for range numCols {
+			enc := Encoding(r.Bytes(1)[0])
+			offset := int(r.Uvarint())
+			size := int(r.Uvarint())
+			infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
+		}
 	}
 	if r.Err() != nil {
 		return nil, r.Err()
@@ -223,4 +235,75 @@ func ReadColumn(file, column string) (any, error) {
 	}
 
 	return nil, fmt.Errorf("unknown type")
+}
+
+func WriteGroups(w io.Writer, sc schema.Schema, cols []any, groupSize int) error {
+	if groupSize < 1 {
+		return fmt.Errorf("invalid group size: %d", groupSize)
+	}
+
+	b := []byte("COLF")
+	b = append(b, 1)
+	var numRows int
+	switch cols[0].(type) {
+	case *schema.Int64Column:
+		numRows = len(cols[0].(*schema.Int64Column).Values)
+	case *schema.StringColumn:
+		numRows = len(cols[0].(*schema.StringColumn).Values)
+	}
+
+	var groups [][]colInfo
+	var groupRows []int
+	for start := 0; start < numRows; start += groupSize {
+		end := min(numRows, start+groupSize)
+		var infos []colInfo
+		for _, col := range cols {
+			offset := len(b)
+			enc := Plain
+			switch c := col.(type) {
+			case *schema.Int64Column:
+				for _, v := range c.Values[start:end] {
+					b = binary.LittleEndian.AppendUint64(b, uint64(v))
+				}
+			case *schema.StringColumn:
+				plain := encodePlainStrings(c.Values[start:end])
+				dict := encodeDictStrings(c.Values[start:end])
+				if len(dict) < len(plain) {
+					b = append(b, dict...)
+					enc = Dict
+				} else {
+					b = append(b, plain...)
+				}
+			}
+			infos = append(infos, colInfo{offset: offset, size: len(b) - offset, encoding: enc})
+		}
+		groups = append(groups, infos)
+		groupRows = append(groupRows, end-start)
+	}
+	footerStart := len(b)
+	numCols := len(cols)
+	b = binary.AppendUvarint(b, uint64(numCols))
+	for i := range sc.Fields {
+		b = binary.AppendUvarint(b, uint64(len(sc.Fields[i].Name)))
+		b = append(b, sc.Fields[i].Name...)
+		b = append(b, byte(sc.Fields[i].Type))
+	}
+	b = binary.AppendUvarint(b, uint64(len(groups)))
+	for i := range groups {
+		b = binary.AppendUvarint(b, uint64(groupRows[i]))
+		for n := range cols {
+			enc := groups[i][n].encoding
+			offset := groups[i][n].offset
+			size := groups[i][n].size
+			b = append(b, byte(enc))
+			b = binary.AppendUvarint(b, uint64(offset))
+			b = binary.AppendUvarint(b, uint64(size))
+		}
+	}
+	footerLength := len(b) - footerStart
+	b = binary.LittleEndian.AppendUint32(b, uint32(footerLength))
+	b = append(b, "COLF"...)
+
+	_, err := w.Write(b)
+	return err
 }
