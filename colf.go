@@ -75,54 +75,7 @@ func decodeDictStrings(r *format.BufReader, numRows int) []string {
 // Write encodes cols (each *schema.Int64Column or *schema.StringColumn,
 // in the same order as sc.Fields) as a colf file.
 func Write(w io.Writer, sc schema.Schema, cols []any) error {
-	// magic + version, columns (record offset/size), footer, footer length, magic
-	b := []byte("COLF")
-	b = append(b, 1)
-	var infos []colInfo
-	numRows := 0
-
-	for _, col := range cols {
-		offset := len(b)
-		enc := Plain
-		switch c := col.(type) {
-		case *schema.Int64Column:
-			numRows = len(c.Values)
-			for _, v := range c.Values {
-				b = binary.LittleEndian.AppendUint64(b, uint64(v))
-			}
-		case *schema.StringColumn:
-			numRows = len(c.Values)
-			plain := encodePlainStrings(c.Values)
-			dict := encodeDictStrings(c.Values)
-			if len(dict) < len(plain) {
-				b = append(b, dict...)
-				enc = Dict
-			} else {
-				b = append(b, plain...)
-			}
-		}
-		infos = append(infos, colInfo{offset: offset, size: len(b) - offset, encoding: enc})
-	}
-
-	footerStart := len(b)
-	b = binary.AppendUvarint(b, uint64(numRows))
-	b = binary.AppendUvarint(b, uint64(len(cols)))
-	for i, info := range infos {
-		name := sc.Fields[i].Name
-		typ := sc.Fields[i].Type
-		b = binary.AppendUvarint(b, uint64(len(name)))
-		b = append(b, name...)
-		b = append(b, byte(typ))
-		b = append(b, byte(info.encoding))
-		b = binary.AppendUvarint(b, uint64(info.offset))
-		b = binary.AppendUvarint(b, uint64(info.size))
-	}
-	footerLength := len(b) - footerStart
-	b = binary.LittleEndian.AppendUint32(b, uint32(footerLength))
-	b = append(b, "COLF"...)
-
-	_, err := w.Write(b)
-	return err
+	return WriteGroups(w, sc, cols, 100_000)
 }
 
 func ReadColumn(file, column string) (any, error) {
@@ -155,32 +108,28 @@ func ReadColumn(file, column string) (any, error) {
 	}
 
 	r := format.NewBufReader(footer)
-	// numRows := int(r.Uvarint())
-	var numRows int
 	numCols := int(r.Uvarint())
 	var sc schema.Schema
-	var infos []colInfo
+	var groups [][]colInfo
+	var groupRows []int
 	for range numCols {
 		nameLength := int(r.Uvarint())
 		name := string(r.Bytes(nameLength))
 		typ := schema.Type(r.Bytes(1)[0])
-		//	enc := Encoding(r.Bytes(1)[0])
-		//	offset := int(r.Uvarint())
-		//	size := int(r.Uvarint())
 
 		sc.Fields = append(sc.Fields, schema.Field{Name: name, Type: typ})
-		// infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
 	}
 	numGroups := int(r.Uvarint())
 	for range numGroups {
-		rows := int(r.Uvarint())
-		numRows += rows
+		groupRows = append(groupRows, int(r.Uvarint()))
+		var infos []colInfo
 		for range numCols {
 			enc := Encoding(r.Bytes(1)[0])
 			offset := int(r.Uvarint())
 			size := int(r.Uvarint())
 			infos = append(infos, colInfo{offset: offset, size: size, encoding: enc})
 		}
+		groups = append(groups, infos)
 	}
 	if r.Err() != nil {
 		return nil, r.Err()
@@ -198,39 +147,46 @@ func ReadColumn(file, column string) (any, error) {
 		return nil, err
 	}
 
-	colSize := infos[colIndex].size
-	colOffset := infos[colIndex].offset
-	colData := make([]byte, colSize)
-	_, err = f.ReadAt(colData, int64(colOffset))
-	if err != nil {
-		return nil, err
-	}
-	cbuf := format.NewBufReader(colData)
 	switch sc.Fields[colIndex].Type {
 	case schema.Int64:
 		c := &schema.Int64Column{}
-		for range numRows {
-			c.Values = append(c.Values, int64(cbuf.Uint64()))
-		}
-		if cbuf.Err() != nil {
-			return nil, cbuf.Err()
+		for g, infos := range groups {
+			info := infos[colIndex]
+			data := make([]byte, info.size)
+			if _, err := f.ReadAt(data, int64(info.offset)); err != nil {
+				return nil, err
+			}
+			cbuf := format.NewBufReader(data)
+			for range groupRows[g] {
+				c.Values = append(c.Values, int64(cbuf.Uint64()))
+			}
+			if cbuf.Err() != nil {
+				return nil, cbuf.Err()
+			}
 		}
 		return c, nil
 	case schema.String:
 		c := &schema.StringColumn{}
-		if infos[colIndex].encoding == Plain {
-			for range numRows {
-				s := cbuf.Uvarint()
-				v := string(cbuf.Bytes(int(s)))
-				c.Values = append(c.Values, v)
+		for g, infos := range groups {
+			info := infos[colIndex]
+			data := make([]byte, info.size)
+			if _, err := f.ReadAt(data, int64(info.offset)); err != nil {
+				return nil, err
 			}
-		} else {
-			c.Values = decodeDictStrings(cbuf, numRows)
+			cbuf := format.NewBufReader(data)
+			if info.encoding == Plain {
+				for range groupRows[g] {
+					s := cbuf.Uvarint()
+					v := string(cbuf.Bytes(int(s)))
+					c.Values = append(c.Values, v)
+				}
+			} else {
+				c.Values = append(c.Values, decodeDictStrings(cbuf, groupRows[g])...)
+			}
+			if cbuf.Err() != nil {
+				return nil, cbuf.Err()
+			}
 		}
-		if cbuf.Err() != nil {
-			return nil, cbuf.Err()
-		}
-
 		return c, nil
 	}
 

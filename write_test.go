@@ -21,12 +21,16 @@ func TestWrite(t *testing.T) {
 
 	want := bytes.Join([][]byte{
 		[]byte("COLF"), {0x01}, // magic, version
-		{0x01, 0, 0, 0, 0, 0, 0, 0},              // id: 1
-		{0x01, 'a'},                              // name: len 1, "a"
-		{0x01, 0x02},                             // numRows=1, numCols=2
-		{0x02, 'i', 'd', 0x00, 0x00, 0x05, 0x08}, // "id", int64, plain, offset 5, size 8
-		{0x04, 'n', 'a', 'm', 'e', 0x01, 0x00, 0x0D, 0x02}, // "name", string, plain, offset 13, size 2
-		{0x12, 0x00, 0x00, 0x00},                           // footer length = 18
+		{0x01, 0, 0, 0, 0, 0, 0, 0},      // id: 1
+		{0x01, 'a'},                      // name: len 1, "a"
+		{0x02},                           // numCols = 2
+		{0x02, 'i', 'd', 0x00},           // "id", int64
+		{0x04, 'n', 'a', 'm', 'e', 0x01}, // "name", string
+		{0x01},                           // numGroups = 1
+		{0x01},                           // group 0: numRows = 1
+		{0x00, 0x05, 0x08},               //   id:   plain, offset 5, size 8
+		{0x00, 0x0D, 0x02},               //   name: plain, offset 13, size 2
+		{0x13, 0x00, 0x00, 0x00},         // footer length = 19
 		[]byte("COLF"),
 	}, nil)
 
@@ -55,9 +59,12 @@ func TestWriteDict(t *testing.T) {
 		{0x06, 'M', 'u', 'm', 'b', 'a', 'i'}, // dict[0] = "Mumbai"
 		{0x05, 'D', 'e', 'l', 'h', 'i'},      // dict[1] = "Delhi"
 		{0x00, 0x01, 0x00, 0x00},             // indexes: Mumbai, Delhi, Mumbai, Mumbai
-		{0x04, 0x01},                         // numRows=4, numCols=1
-		{0x04, 'c', 'i', 't', 'y', 0x01, 0x01, 0x05, 0x12}, // "city", string, dict, offset 5, size 18
-		{0x0B, 0x00, 0x00, 0x00},                           // footer length = 11
+		{0x01},                               // numCols = 1
+		{0x04, 'c', 'i', 't', 'y', 0x01},     // "city", string
+		{0x01},                               // numGroups = 1
+		{0x04},                               // group 0: numRows = 4
+		{0x01, 0x05, 0x12},                   //   city: dict, offset 5, size 18
+		{0x0C, 0x00, 0x00, 0x00},             // footer length = 12
 		[]byte("COLF"),
 	}, nil)
 
