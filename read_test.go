@@ -2,9 +2,12 @@ package colf
 
 import (
 	"bytes"
+	"encoding/csv"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/pndpti/colf/schema"
@@ -124,6 +127,55 @@ func TestReadRowGroups(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s = %+v, want %+v", tt.column, got, tt.want)
+		}
+	}
+}
+
+func BenchmarkReadCSVColumn(b *testing.B) {
+	for b.Loop() {
+		file, err := os.Open("sales_1m.csv")
+		if err != nil {
+			b.Fatal(err)
+		}
+		r := csv.NewReader(file)
+		header, err := r.Read()
+		if err != nil {
+			b.Fatal(err)
+		}
+		colIndex := -1
+		for i, name := range header {
+			if name == "order_id" {
+				colIndex = i
+				break
+			}
+		}
+		if colIndex == -1 {
+			b.Fatal("order_id column not found")
+		}
+		var data []int64
+		for {
+			record, err := r.Read()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				b.Fatal(err)
+			}
+			val, err := strconv.ParseInt(record[colIndex], 10, 64)
+			if err != nil {
+				b.Fatal(err)
+			}
+			data = append(data, val)
+		}
+		file.Close()
+	}
+}
+
+func BenchmarkColfReadColumn(b *testing.B) {
+	for b.Loop() {
+		_, err := ReadColumn("sales.colf", "order_id")
+		if err != nil {
+			b.Fatal(err)
 		}
 	}
 }

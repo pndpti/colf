@@ -1,15 +1,15 @@
 # colf
 
-colf is a small columnar file format in Go. It is a simple model of Parquet, made to learn how Parquet works.
+colf is a small columnar file format written in Go. I built it to learn how Parquet works, so it borrows the same basic ideas and leaves out most of the rest.
 
-A colf file keeps the values of each column together. A reader can read one column without reading the other columns.
+Values from the same column sit next to each other in the file, so you can read one column without touching the others.
 
 ## Features
 
-- Two column types: `int64` and `string`.
-- Row groups. Each group holds at most 100,000 rows.
-- Dictionary encoding for string columns. The writer uses it only when it makes the column smaller.
-- Read one column by name. The reader reads the footer, then only the bytes of that column.
+- Supports `int64` and `string` columns.
+- Splits rows into row groups of up to 100,000 rows.
+- Dictionary-encodes string columns, but only when that makes them smaller.
+- Reads a single column by name. It looks up the column in the footer, then reads just those bytes.
 
 ## Usage
 
@@ -105,13 +105,29 @@ A chunk holds the values of one column in one row group.
 
 ## Results
 
-For 1,000,000 rows of sales data:
+I tested colf against a CSV file with 1,000,000 rows of made-up sales data.
 
 | File | Size |
 |---|---|
-| CSV | 39 MB |
-| colf, plain only | 36 MB |
-| colf, with dictionary | 20 MB |
+| CSV | 40.7 MB |
+| colf, plain only | 38.3 MB |
+| colf, with dictionary | 25.9 MB |
+
+Then I timed how long it takes to get the `order_id` column out of each file:
+
+| | CSV | colf |
+|---|---|---|
+| Time | 76 ms | 3.8 ms |
+| Memory allocated | 154 MB | 50 MB |
+| Allocations | 2,000,059 | 97 |
+
+colf is about 20x faster here because it skips the other columns. It reads 8 MB, while the CSV reader has to go through the whole file.
+
+To run the benchmarks yourself, make `sales_1m.csv` and `sales.colf` with the commands in [Usage](#usage), then:
+
+```bash
+go test -run '^$' -bench . -benchmem .
+```
 
 ## Tests
 
